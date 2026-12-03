@@ -86,14 +86,27 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         Drawable whiteIcon;
 
         static Drawable createWhiteLogo(Drawable d) {
+            return createWhiteLogo(d, null);
+        }
+
+        static Drawable createWhiteLogo(Drawable d, Resources res) {
             if (d == null) return null;
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP
                     && d instanceof android.graphics.drawable.VectorDrawable) {
                 return d;
             }
-            int size = 128;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+                    && d instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+                Drawable fg = ((android.graphics.drawable.AdaptiveIconDrawable) d).getForeground();
+                if (fg instanceof android.graphics.drawable.VectorDrawable) {
+                    return fg;
+                }
+            }
+            int size = 512;
             Bitmap src = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(src);
+            c.setDrawFilter(new android.graphics.PaintFlagsDrawFilter(0,
+                    android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG));
             Drawable target = d;
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && d instanceof android.graphics.drawable.AdaptiveIconDrawable) {
                 Drawable fg = ((android.graphics.drawable.AdaptiveIconDrawable) d).getForeground();
@@ -102,10 +115,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             target.setBounds(0, 0, size, size);
             target.draw(c);
 
-            int c0 = src.getPixel(2, 2);
-            int c1 = src.getPixel(size - 3, 2);
-            int c2 = src.getPixel(2, size - 3);
-            int c3 = src.getPixel(size - 3, size - 3);
+            int c0 = src.getPixel(4, 4);
+            int c1 = src.getPixel(size - 5, 4);
+            int c2 = src.getPixel(4, size - 5);
+            int c3 = src.getPixel(size - 5, size - 5);
 
             boolean hasTransparentBg = Color.alpha(c0) < 32 || Color.alpha(c1) < 32 || Color.alpha(c2) < 32 || Color.alpha(c3) < 32;
 
@@ -146,15 +159,16 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
                     boolean isFg;
                     if (lumBg < 60) {
-                        isFg = lum > 85 && dist > 50;
+                        isFg = lum > 85 && dist > 45;
                     } else if (lumBg > 195) {
-                        isFg = lum < 160 && dist > 50;
+                        isFg = lum < 160 && dist > 45;
                     } else {
-                        isFg = dist > 55;
+                        isFg = dist > 50;
                     }
 
                     if (isFg) {
-                        int outA = Math.min(255, (int) Math.max(160, dist * 2.2));
+                        float ramp = (float) Math.min(1.0, Math.max(0.0, (dist - 35.0) / 25.0));
+                        int outA = Math.round(ramp * 255f);
                         pixels[i] = (outA << 24) | 0x00FFFFFF;
                     } else {
                         pixels[i] = 0;
@@ -163,7 +177,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             }
             out.setPixels(pixels, 0, size, 0, 0, size, size);
             src.recycle();
-            return new android.graphics.drawable.BitmapDrawable(null, out);
+            android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(res, out);
+            bd.setFilterBitmap(true);
+            bd.setDither(true);
+            return bd;
         }
 
         Entry(String label, ComponentName component, Drawable banner, Drawable icon) {
@@ -389,13 +406,14 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             Drawable icon = null;
             if (whiteLogoIcons) {
                 Drawable bundled = bundledLogo(pkg);
-                icon = bundled != null ? bundled : ri.loadIcon(pm);
+                icon = bundled != null ? bundled : loadHighResIcon(pm, ri);
             } else if (!(uniformTiles && card == null)) {
                 banner = bundledBanner(appBanners.get(pkg));
-                if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
-                icon = banner == null ? ri.loadIcon(pm) : null;
+                if (banner == null) banner = bundledAppBanner(pkg);
+                if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(loadHighResIcon(pm, ri)) : loadBanner(pm, ri);
+                icon = banner == null ? loadHighResIcon(pm, ri) : null;
             } else {
-                icon = ri.loadIcon(pm);
+                icon = loadHighResIcon(pm, ri);
             }
             if (card != null) {
                 fresh.add(new Entry(Entry.CARD, label, component, banner, icon, card.caption, card.accent));
@@ -455,6 +473,18 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return id != 0 ? ctx.getDrawable(id) : null;
     }
 
+    private Drawable loadHighResIcon(PackageManager pm, ResolveInfo ri) {
+        try {
+            int iconRes = ri.getIconResource();
+            if (iconRes != 0) {
+                Resources appRes = pm.getResourcesForApplication(ri.activityInfo.applicationInfo);
+                Drawable d = appRes.getDrawableForDensity(iconRes, DisplayMetrics.DENSITY_XXHIGH, null);
+                if (d != null) return d;
+            }
+        } catch (Throwable ignored) {}
+        return ri.loadIcon(pm);
+    }
+
     private Drawable bundledLogo(String pkg) {
         if (pkg == null) return null;
         String mapped = appBanners.get(pkg);
@@ -462,14 +492,44 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             Drawable d = bundledBanner(mapped);
             if (d != null) return d;
         }
-        if (pkg.contains("sonyliv")) {
-            int id = ctx.getResources().getIdentifier("logo_sonyliv", "drawable", ctx.getPackageName());
-            if (id != 0) return ctx.getDrawable(id);
+        String p = pkg.toLowerCase();
+        if (p.contains("youtube")) {
+            return ctx.getDrawable(R.drawable.logo_youtube);
+        } else if (p.contains("netflix")) {
+            return ctx.getDrawable(R.drawable.logo_netflix);
+        } else if (p.contains("amazonvideo") || p.contains("primevideo") || p.contains("amazon.avod")) {
+            return ctx.getDrawable(R.drawable.logo_prime);
+        } else if (p.contains("hotstar")) {
+            return ctx.getDrawable(R.drawable.logo_hotstar);
+        } else if (p.contains("apple") && p.contains("tv")) {
+            return ctx.getDrawable(R.drawable.logo_appletv);
+        } else if (p.contains("stremio")) {
+            return ctx.getDrawable(R.drawable.logo_stremio);
+        } else if (p.contains("spotify")) {
+            return ctx.getDrawable(R.drawable.logo_spotify);
+        } else if (p.contains("crunchyroll")) {
+            return ctx.getDrawable(R.drawable.logo_crunchyroll);
+        } else if (p.contains("sonyliv")) {
+            return ctx.getDrawable(R.drawable.logo_sonyliv);
+        } else if (p.contains("graymatrix.did") || p.contains("zee5")) {
+            return ctx.getDrawable(R.drawable.logo_zee5);
         }
-        if (pkg.contains("graymatrix.did") || pkg.contains("zee5")) {
-            int id = ctx.getResources().getIdentifier("logo_zee5", "drawable", ctx.getPackageName());
-            if (id != 0) return ctx.getDrawable(id);
-        }
+        return null;
+    }
+
+    private Drawable bundledAppBanner(String pkg) {
+        if (pkg == null) return null;
+        String p = pkg.toLowerCase();
+        if (p.contains("youtube")) return ctx.getDrawable(R.drawable.banner_youtube);
+        if (p.contains("netflix")) return ctx.getDrawable(R.drawable.banner_netflix);
+        if (p.contains("amazonvideo") || p.contains("primevideo") || p.contains("amazon.avod")) return ctx.getDrawable(R.drawable.banner_prime);
+        if (p.contains("hotstar")) return ctx.getDrawable(R.drawable.banner_hotstar);
+        if (p.contains("apple") && p.contains("tv")) return ctx.getDrawable(R.drawable.banner_appletv);
+        if (p.contains("crunchyroll")) return ctx.getDrawable(R.drawable.banner_crunchyroll);
+        if (p.contains("sonyliv")) return ctx.getDrawable(R.drawable.banner_sonyliv);
+        if (p.contains("graymatrix.did") || p.contains("zee5")) return ctx.getDrawable(R.drawable.banner_zee5);
+        if (p.contains("stremio")) return ctx.getDrawable(R.drawable.banner_stremio);
+        if (p.contains("spotify")) return ctx.getDrawable(R.drawable.banner_spotify);
         return null;
     }
 
@@ -599,8 +659,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.banner.setVisibility(View.GONE);
             h.label.setVisibility(View.GONE);
             if (e.whiteIcon == null && e.icon != null) {
-                e.whiteIcon = Entry.createWhiteLogo(e.icon);
+                e.whiteIcon = Entry.createWhiteLogo(e.icon, ctx.getResources());
             }
+            h.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             h.icon.setImageDrawable(e.whiteIcon != null ? e.whiteIcon : e.icon);
             h.icon.setVisibility(View.VISIBLE);
             h.icon.setAlpha(focused ? 1.0f : 0.65f);
@@ -621,23 +682,24 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.name.setVisibility(dockKind && restNameAlpha == 0f ? View.INVISIBLE : View.VISIBLE);
             h.inDock = dockKind;
             h.name.setAlpha(focused ? 1f : restNameAlpha);
-            h.card.setTranslationY(focused && advancedEffects && !dockKind ? -4f * ctx.getResources().getDisplayMetrics().density : 0f);
-            h.card.setTranslationZ(focused && advancedEffects ? 8f * ctx.getResources().getDisplayMetrics().density : 0f);
+            h.card.setTranslationY(focused && advancedEffects && !dockKind && e.banner == null ? -4f * ctx.getResources().getDisplayMetrics().density : 0f);
+            h.card.setTranslationZ(focused && advancedEffects && e.banner == null ? 8f * ctx.getResources().getDisplayMetrics().density : 0f);
             h.banner.setScaleX(focused && advancedEffects ? 1.035f : 1f);
             h.banner.setScaleY(focused && advancedEffects ? 1.035f : 1f);
-            // A fully opaque banner covers the whole card (centerCrop), so the card's own fill under it is drawn for
-            // nothing on every frame; keep it under banners with transparent parts and under icon tiles.
-            h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null : h.cardBackground);
-            if (uniformTiles && e.banner == null) {
-                if (e.backdrop == null) e.backdrop = backdrop(e.icon, ambientColorAt(position));
-                h.card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop));
-            }
             if (e.banner != null) {
                 h.banner.setImageDrawable(e.banner);
+                h.banner.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                h.card.setBackground(null);
+                h.card.setClipToOutline(false);
+                h.card.setOutlineProvider(null);
+                h.card.setElevation(0f);
+                h.card.setTranslationZ(0f);
+                h.card.setTranslationY(0f);
                 h.banner.setVisibility(View.VISIBLE);
                 h.icon.setVisibility(View.GONE);
                 h.label.setVisibility(View.GONE);
             } else {
+                h.card.setBackground(uniformTiles ? (e.backdrop != null ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop) : new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, backdrop(e.icon, ambientColorAt(position)))) : h.cardBackground);
                 h.banner.setImageDrawable(null);
                 h.banner.setVisibility(View.GONE);
                 h.icon.setImageDrawable(e.icon);
@@ -1149,9 +1211,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                     // Only on focus: snapping it back to -6dp while it fades out would jump it up over the tile.
                     if (focused) name.setTranslationY(density * 4f);
                 } else {
+                    boolean hasBanner = banner.getVisibility() == View.VISIBLE && banner.getDrawable() != null;
                     view.animate().scaleX(s).scaleY(s)
-                            .translationY(focused && advancedEffects && !inDock ? -4f * density : 0f)
-                            .translationZ(focused && advancedEffects ? 8f * density : 0f)
+                            .translationY(focused && advancedEffects && !inDock && !hasBanner ? -4f * density : 0f)
+                            .translationZ(focused && advancedEffects && !hasBanner ? 8f * density : 0f)
                             .setDuration(advancedEffects ? (focused ? 220 : 170) : (focused ? 260 : 180))
                             .setInterpolator(focused && !overshoot ? new DecelerateInterpolator(1.5f)
                                     : new OvershootInterpolator(focused ? (advancedEffects ? 0.7f : 1.6f) : 0f))

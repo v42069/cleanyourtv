@@ -32,6 +32,7 @@ public class GlassView extends View {
     private boolean flat;
     private boolean halo;
     private boolean spotlight;
+    private int spotlightShaderW, spotlightShaderH, spotlightShaderColor;
 
     public GlassView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -49,13 +50,14 @@ public class GlassView extends View {
 
     /** Tints the rim and the outer glow; 0 restores the plain white glass. */
     void setAccent(int argb) {
+        int nextRgb = argb == 0 ? 0xFFFFFF : (argb & 0xFFFFFF);
+        int nextAlpha = argb == 0 ? 0x30 : 0x70;
+        if (nextRgb == glowRgb && nextAlpha == glowAlpha) return;
+        glowRgb = nextRgb;
+        glowAlpha = nextAlpha;
         if (argb == 0) {
-            glowRgb = 0xFFFFFF;
-            glowAlpha = 0x30;
             rim.setColor(0xCCFFFFFF);
         } else {
-            glowRgb = argb & 0xFFFFFF;
-            glowAlpha = 0x70;
             // The rim is the accent lifted towards white, so the edge still reads as glass, not paint.
             int r = (((glowRgb >> 16) & 0xFF) + 255 * 2) / 3, g = (((glowRgb >> 8) & 0xFF) + 255 * 2) / 3,
                     b = ((glowRgb & 0xFF) + 255 * 2) / 3;
@@ -92,17 +94,24 @@ public class GlassView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         if (spotlight) {
-            float cx = getWidth() / 2f;
-            float cy = getHeight() / 2f;
-            float r = Math.min(getWidth(), getHeight()) * 0.50f;
+            int w = getWidth();
+            int h = getHeight();
+            float cx = w / 2f;
+            float cy = h / 2f;
+            float r = Math.min(w, h) * 0.50f;
             int color = (glowRgb <= 0x000020 || glowRgb == 0xFFFFFF) ? 0xFFB866 : glowRgb;
-            int cCore = 0x6E000000 | color;
-            int cMid  = 0x2A000000 | color;
-            int cEdge = 0x00000000 | color;
-            spotlightPaint.setShader(new RadialGradient(cx, cy, r,
-                    new int[]{cCore, cMid, cEdge},
-                    new float[]{0f, 0.45f, 1f},
-                    Shader.TileMode.CLAMP));
+            if (w != spotlightShaderW || h != spotlightShaderH || color != spotlightShaderColor) {
+                spotlightShaderW = w;
+                spotlightShaderH = h;
+                spotlightShaderColor = color;
+                int cCore = 0x6E000000 | color;
+                int cMid  = 0x2A000000 | color;
+                int cEdge = 0x00000000 | color;
+                spotlightPaint.setShader(new RadialGradient(cx, cy, Math.max(1f, r),
+                        new int[]{cCore, cMid, cEdge},
+                        new float[]{0f, 0.45f, 1f},
+                        Shader.TileMode.CLAMP));
+            }
             canvas.drawCircle(cx, cy, r, spotlightPaint);
             return;
         }

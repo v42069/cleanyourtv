@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Netflix iconic N ribbon -->
+    <!-- Left vertical bar -->
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:pathData="M24,14 h14 v65 c-4.5,1 -9.5,1.8 -14,2 z" />
+    <!-- Right vertical bar -->
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M58,14 h14 v67 c-4.5,-0.2 -9.5,-0.9 -14,-1.8 z" />
+    <!-- Center diagonal ribbon -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,14 h14 l34,67 c-4.5,-0.2 -9.5,-0.9 -14,-1.8 L24,14 z" />
+</vector>

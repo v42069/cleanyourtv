@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Hotstar Radiant Starburst & Swoosh -->
+    <!-- Central Starburst -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,16 C48,34 50,46 48,46 C46,46 48,34 48,16 M48,80 C48,62 50,50 48,50 C46,50 48,62 48,80" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,12 C48,32 50,44 70,46 C76,46.5 82,47 84,48 C82,49 76,49.5 70,50 C50,52 48,64 48,84 C48,64 46,52 26,50 C20,49.5 14,49 12,48 C14,47 20,46.5 26,46 C46,44 48,32 48,12 Z" />
+    <!-- Secondary diagonal points -->
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M48,48 L64,32 C58,40 56,42 48,48 Z" />
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M48,48 L32,64 C40,56 42,54 48,48 Z" />
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M48,48 L32,32 C40,40 42,42 48,48 Z" />
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M48,48 L64,64 C56,58 54,56 48,48 Z" />
+    <!-- Swoosh tail -->
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M18,66 C28,78 46,84 64,81 C75,79 84,72 87,62 C83,70 74,75 62,77 C46,79 30,74 21,63 C19,60 18,58 18,66 Z" />
+</vector>

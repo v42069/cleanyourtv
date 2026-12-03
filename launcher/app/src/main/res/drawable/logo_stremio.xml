@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Stremio: play button shield with diamond prism -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M26,18 C23,16.2 20,17.8 20,21.5 v53 C20,78.2 23,79.8 26,78 l48,-26.5 c3,-1.7 3,-4.3 0,-6 L26,18 z" />
+    <!-- Inner diamond prism cutout (cut out using subtle dark/shadow or transparent) -->
+    <!-- Center facet -->
+    <path
+        android:fillColor="#33000000"
+        android:pathData="M40,32 l16,16 l-16,16 l-8,-16 z" />
+    <path
+        android:fillColor="#55000000"
+        android:pathData="M40,32 l16,16 h-12 l-4,-16 z" />
+</vector>

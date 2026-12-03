@@ -88,7 +88,9 @@ public class RollingMinutesView extends View {
     private void startRollAnimation() {
         if (rollAnimator != null) {
             rollAnimator.cancel();
+            rollAnimator = null;
         }
+        rollProgress = 0f;
         rollAnimator = ValueAnimator.ofFloat(0f, 1f);
         rollAnimator.setDuration(260); // 260ms smooth continuous 60fps roll
         rollAnimator.setInterpolator(new DecelerateInterpolator(1.4f));
@@ -96,12 +98,30 @@ public class RollingMinutesView extends View {
             rollProgress = (float) anim.getAnimatedValue();
             invalidate();
         });
+        rollAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                rollProgress = 1.0f;
+                rollAnimator = null;
+                invalidate();
+            }
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                rollProgress = 1.0f;
+                rollAnimator = null;
+                invalidate();
+            }
+        });
         rollAnimator.start();
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (rollAnimator == null || !rollAnimator.isRunning()) {
+            rollProgress = 1.0f;
+        }
         handler.post(tickRunnable);
     }
 
@@ -113,22 +133,31 @@ public class RollingMinutesView extends View {
             rollAnimator.cancel();
             rollAnimator = null;
         }
+        rollProgress = 1.0f;
     }
 
     @Override
     protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
         if (visibility == VISIBLE) {
+            if (rollAnimator == null || !rollAnimator.isRunning()) {
+                rollProgress = 1.0f;
+            }
             handler.post(tickRunnable);
         } else {
             handler.removeCallbacks(tickRunnable);
+            if (rollAnimator != null) {
+                rollAnimator.cancel();
+                rollAnimator = null;
+            }
+            rollProgress = 1.0f;
         }
     }
 
     @Override
     public int getBaseline() {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
-        return (int) Math.round((getHeight() - (fm.descent + fm.ascent)) / 2f);
+        return (int) Math.round(-fm.ascent);
     }
 
     @Override
@@ -139,7 +168,7 @@ public class RollingMinutesView extends View {
             maxW = Math.max(maxW, textPaint.measureText(String.format(Locale.US, "%02d", i)));
         }
         Paint.FontMetrics fm = textPaint.getFontMetrics();
-        float sampleHeight = (fm.bottom - fm.top);
+        float sampleHeight = fm.descent - fm.ascent;
 
         int w = resolveSize((int) Math.ceil(maxW + 4f * density), widthMeasureSpec);
         int h = resolveSize((int) Math.ceil(sampleHeight), heightMeasureSpec);
@@ -152,8 +181,8 @@ public class RollingMinutesView extends View {
         if (currentMinute < 0) return;
 
         Paint.FontMetrics fm = textPaint.getFontMetrics();
-        float baseline = (getHeight() - (fm.descent + fm.ascent)) / 2f;
-        float slotHeight = (fm.bottom - fm.top) * 0.95f;
+        float baseline = -fm.ascent;
+        float slotHeight = fm.descent - fm.ascent;
 
         canvas.save();
         canvas.clipRect(0, 0, getWidth(), getHeight());

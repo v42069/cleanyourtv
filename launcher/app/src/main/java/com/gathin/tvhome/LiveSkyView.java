@@ -43,6 +43,11 @@ public class LiveSkyView extends View {
         return false;
     }
 
+    @Override
+    public boolean isOpaque() {
+        return settings.enabled;
+    }
+
     private LiveSkySettings settings = LiveSkySettings.OFF;
     private boolean reducedMotion;
     private boolean running;
@@ -83,10 +88,13 @@ public class LiveSkyView extends View {
             "7_dusk.jpg"
     };
     private final Bitmap[] firewatchBitmaps = new Bitmap[8];
+    private Bitmap fwBlendScene;
+    private Canvas fwBlendCanvas;
+    private Bitmap fwDisplay;
+    private final Rect fwSrc = new Rect();
 
-    private static final int MESH_W = 32;
-    private static final int MESH_H = 24;
-    private final float[] meshVerts = new float[(MESH_W + 1) * (MESH_H + 1) * 2];
+    private double cachedSunElev;
+    private final Random meteorRng = new Random();
     private final float density;
     private final Path birdPath = new Path();
     private final Paint stickBirdPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -236,77 +244,18 @@ public class LiveSkyView extends View {
         }
     }
 
-    private void updateFirewatchMesh(float t) {
-        int w = getWidth();
-        int h = getHeight();
-
-        // PS4 Firewatch dynamic theme tree animation:
-        // 1. Sky, distant mountains, cliffs, watchtower and horizon are 100% rock-solid.
-        // 2. Only the pine tree forest canopy gently swings in a natural mountain breeze.
-        // 3. Trunk base at the ground is firmly anchored (0 sway at y = h).
-        // 4. Subtle, soothing amplitude (max 5.0px) with a slow ~5.5s natural cycle.
-        float maxSway = 5.0f; // gentle, subtle sway (matches PS4 theme)
-
-        for (int j = 0; j <= MESH_H; j++) {
-            float y = j * (float) h / MESH_H;
-            float normY = y / h;
-
-            for (int i = 0; i <= MESH_W; i++) {
-                int idx = (j * (MESH_W + 1) + i) * 2;
-                float baseX = i * (float) w / MESH_W;
-
-                // Anchor outer screen borders rock-solid to prevent any edge distortion
-                if (i == 0 || i == MESH_W || j == 0 || j == MESH_H) {
-                    meshVerts[idx] = baseX;
-                    meshVerts[idx + 1] = y;
-                    continue;
-                }
-
-                float normX = i / (float) MESH_W;
-
-                // Firewatch tree line: left cliff ~0.68, center valley ~0.74, right ridge ~0.55
-                float treeTop = normX < 0.5f
-                        ? 0.68f + 0.06f * (normX / 0.5f)
-                        : 0.74f - 0.19f * ((normX - 0.5f) / 0.5f);
-
-                // Above the tree line: completely static mountain peaks, rocks, and sky
-                if (normY <= treeTop) {
-                    meshVerts[idx] = baseX;
-                    meshVerts[idx + 1] = y;
-                    continue;
-                }
-
-                // In the tree zone: anchored at treeTop (0) and anchored at ground (0 at normY=1.0)
-                // Tree canopy (~15-30% below tree top) experiences gentle pendulum swing
-                float treeDepth = (normY - treeTop) / (1.0f - treeTop); // 0.0 at top, 1.0 at ground
-                float treeWeight = (float) Math.sin(treeDepth * Math.PI) * (1.0f - 0.35f * treeDepth);
-
-                // Smooth horizontal border taper
-                float edgeFactor = (float) Math.sin(normX * Math.PI);
-
-                // Slow, graceful wind breeze rolling across the mountain valley (~5.5s period)
-                float windPhase = t * 1.15f - normX * 1.8f;
-                float breeze = (float) Math.sin(windPhase) * 0.85f + (float) Math.sin(t * 0.60f + normX) * 0.15f;
-
-                float treeSway = maxSway * treeWeight * breeze * edgeFactor;
-
-                meshVerts[idx] = baseX + treeSway;
-                meshVerts[idx + 1] = y; // strictly y: NO vertical dipping or ground bouncing
-            }
-        }
-    }
-
     private void drawFirewatchMoving(Canvas canvas, float dt, long frame, boolean moving) {
         if (startUptime == 0) startUptime = frame;
         float t = Math.max(0f, (frame - startUptime) / 1000f);
-        if (moving) {
-            updateFirewatchMesh(t);
-            canvas.drawBitmapMesh(scene, MESH_W, MESH_H, meshVerts, 0, null, 0, bitmapPaint);
-        } else {
-            canvas.drawBitmap(scene, src, dst, bitmapPaint);
+        if (fwDisplay != null && !fwDisplay.isRecycled()) {
+            if (fwDisplay.getWidth() == getWidth() && fwDisplay.getHeight() == getHeight()) {
+                canvas.drawBitmap(fwDisplay, 0f, 0f, null);
+            } else {
+                canvas.drawBitmap(fwDisplay, fwSrc, dst, bitmapPaint);
+            }
         }
 
-        double sunElev = LiveSky.sun(now(), settings.latitude, settings.longitude)[0];
+        double sunElev = cachedSunElev;
 
         // 1. Sparkling stars across the night sky
         if (sunElev < -3.0) {
@@ -340,7 +289,8 @@ public class LiveSkyView extends View {
 
         // Use the current minute number as random seed for varied paths
         long minuteNumber = nowMs / 60_000L;
-        Random rng = new Random(minuteNumber * 1337L + 7L);
+        meteorRng.setSeed(minuteNumber * 1337L + 7L);
+        Random rng = meteorRng;
 
         float startX = w * (0.12f + rng.nextFloat() * 0.50f);
         float startY = h * (0.04f + rng.nextFloat() * 0.16f);
@@ -392,9 +342,10 @@ public class LiveSkyView extends View {
 
     private void drawSparklingStars(Canvas canvas, float t) {
         if (starX == null || starX.length == 0) return;
-        int w = getWidth();
-        int h = getHeight();
+        float scaleX = getWidth() / (float) TEX_W;
+        float scaleY = getHeight() / (float) TEX_H * 0.75f;
         paint.setStyle(Paint.Style.FILL);
+        sparklePaint.setStrokeWidth(1.2f * density);
 
         int count = Math.min(110, starX.length);
         for (int i = 0; i < count; i++) {
@@ -407,8 +358,8 @@ public class LiveSkyView extends View {
             int alpha = (int) (starAlphaF * 255);
             if (alpha < 12) continue;
 
-            float sx = starX[i] * w / (float) TEX_W;
-            float sy = starY[i] * h / (float) TEX_H * 0.75f;
+            float sx = starX[i] * scaleX;
+            float sy = starY[i] * scaleY;
             float radius = starR[i] * (0.80f + 0.40f * shimmer) * density;
 
             paint.setColor(argb(alpha, 0xFFFFFFFF));
@@ -419,7 +370,6 @@ public class LiveSkyView extends View {
                 float glint = (shimmer - 0.82f) / 0.18f * 4.5f * density;
                 int glintAlpha = (int) (alpha * 0.70f);
                 sparklePaint.setColor(argb(glintAlpha, 0xFFFFFFFF));
-                sparklePaint.setStrokeWidth(1.2f * density);
                 canvas.drawLine(sx - glint, sy, sx + glint, sy, sparklePaint);
                 canvas.drawLine(sx, sy - glint, sx, sy + glint, sparklePaint);
             }
@@ -505,14 +455,15 @@ public class LiveSkyView extends View {
         if (!motesInit) initMotes();
         paint.setStyle(Paint.Style.FILL);
         int moteColor = sunElev < -6.0 ? 0x99B0D0FF : (sunElev < 10.0 ? 0xBBEFA660 : 0x88FFFFFF);
+        paint.setColor(moteColor);
+        float wobbleScale = 15f * dt;
         for (int i = 0; i < moteX.length; i++) {
             moteX[i] += moteVx[i] * dt;
-            moteY[i] += moteVy[i] * dt + (float) Math.sin(t * 1.5f + i) * 0.4f;
+            moteY[i] += moteVy[i] * dt + (float) Math.sin(t * 1.5f + i) * wobbleScale;
             if (moteX[i] > w + 20 || moteY[i] < h * 0.25f) {
                 moteX[i] = -15f;
                 moteY[i] = h * 0.45f + random.nextFloat() * h * 0.55f;
             }
-            paint.setColor(moteColor);
             canvas.drawCircle(moteX[i], moteY[i], moteSize[i], paint);
         }
     }
@@ -524,41 +475,66 @@ public class LiveSkyView extends View {
         }
         try (java.io.InputStream is = getContext().getAssets().open("firewatch/" + FIREWATCH_FILES[index])) {
             android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
-            opts.inSampleSize = 2;
+            opts.inSampleSize = 1;
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            firewatchBitmaps[index] = android.graphics.BitmapFactory.decodeStream(is, null, opts);
+            Bitmap bmp = android.graphics.BitmapFactory.decodeStream(is, null, opts);
+            if (bmp != null) bmp.setHasAlpha(false);
+            firewatchBitmaps[index] = bmp;
         } catch (Exception ignored) {
         }
         return firewatchBitmaps[index];
     }
 
     private void renderFirewatchScene(long now) {
-        if (scene == null) {
-            scene = Bitmap.createBitmap(TEX_W, TEX_H, Bitmap.Config.ARGB_8888);
-            sceneCanvas = new Canvas(scene);
-        }
-        Canvas c = sceneCanvas;
-        c.drawColor(0, PorterDuff.Mode.CLEAR);
-
         double[] sun = LiveSky.sun(now, settings.latitude, settings.longitude);
-        double[] sunNext = LiveSky.sun(now + 60_000L, settings.latitude, settings.longitude);
-        boolean rising = sunNext[0] >= sun[0];
-        LiveSky.FirewatchPhase phase = LiveSky.firewatchPhase(sun[0], rising);
+        cachedSunElev = sun[0];
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(now);
+        int minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+        LiveSky.FirewatchPhase phase = LiveSky.firewatchPhase(minuteOfDay);
 
         Bitmap b1 = getFirewatchBitmap(phase.primary);
-        if (b1 != null) {
-            paint.setAlpha(255);
-            paint.setColorFilter(null);
-            c.drawBitmap(b1, null, src, paint);
-        }
+        boolean blending = phase.blend > 0.005f && phase.primary != phase.secondary;
+        float overcast = overcast();
+        boolean needsComposite = blending || overcast > 0.05f;
 
-        if (phase.blend > 0.005f && phase.primary != phase.secondary) {
-            Bitmap b2 = getFirewatchBitmap(phase.secondary);
-            if (b2 != null) {
-                paint.setAlpha((int) (phase.blend * 255));
-                paint.setColorFilter(null);
-                c.drawBitmap(b2, null, src, paint);
-                paint.setAlpha(255);
+        if (b1 != null) {
+            int bw = b1.getWidth();
+            int bh = b1.getHeight();
+            fwSrc.set(0, 0, bw, bh);
+
+            if (!needsComposite) {
+                fwDisplay = b1;
+                if (fwBlendScene != null) {
+                    fwBlendScene.recycle();
+                    fwBlendScene = null;
+                    fwBlendCanvas = null;
+                }
+            } else {
+                if (fwBlendScene == null || fwBlendScene.isRecycled()
+                        || fwBlendScene.getWidth() != bw || fwBlendScene.getHeight() != bh) {
+                    if (fwBlendScene != null) fwBlendScene.recycle();
+                    fwBlendScene = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                    fwBlendCanvas = new Canvas(fwBlendScene);
+                }
+                Canvas c = fwBlendCanvas;
+                c.drawBitmap(b1, 0f, 0f, null);
+
+                if (blending) {
+                    Bitmap b2 = getFirewatchBitmap(phase.secondary);
+                    if (b2 != null) {
+                        paint.setAlpha((int) (phase.blend * 255));
+                        paint.setColorFilter(null);
+                        c.drawBitmap(b2, null, fwSrc, paint);
+                        paint.setAlpha(255);
+                    }
+                }
+                if (overcast > 0.05f) {
+                    int tint = Sky.lerpColor(0x00000000, 0x44141E2E, overcast);
+                    c.drawColor(tint, PorterDuff.Mode.SRC_ATOP);
+                }
+                fwBlendScene.setHasAlpha(false);
+                fwDisplay = fwBlendScene;
             }
         }
 
@@ -569,12 +545,6 @@ public class LiveSkyView extends View {
             }
         }
 
-        float overcast = overcast();
-        if (overcast > 0.05f) {
-            int tint = Sky.lerpColor(0x00000000, 0x44141E2E, overcast);
-            c.drawColor(tint, PorterDuff.Mode.SRC_ATOP);
-        }
-
         daylight = LiveSky.daylight(sun[0]);
         glow = LiveSky.glow(sun[0]);
     }
@@ -582,12 +552,19 @@ public class LiveSkyView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        fwDisplay = null;
+        if (fwBlendScene != null) {
+            fwBlendScene.recycle();
+            fwBlendScene = null;
+            fwBlendCanvas = null;
+        }
         for (int i = 0; i < 8; i++) {
             if (firewatchBitmaps[i] != null) {
                 firewatchBitmaps[i].recycle();
                 firewatchBitmaps[i] = null;
             }
         }
+        dirty = true;
     }
 
     private void renderScene(long now) {
@@ -596,7 +573,7 @@ public class LiveSkyView extends View {
             sceneCanvas = new Canvas(scene);
         }
         Canvas c = sceneCanvas;
-        c.drawColor(0, PorterDuff.Mode.CLEAR);
+        c.drawColor(0xFF000000);
         double[] sun = LiveSky.sun(now, settings.latitude, settings.longitude);
         double[] moon = LiveSky.moon(now, settings.latitude, settings.longitude);
         float overcast = overcast();

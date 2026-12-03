@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Crunchyroll eye emblem -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M48,14 A34,34 0 1,0 82,48 A34,34 0 0,0 48,14 z
+            M54,26 C67,26 75,36 75,48 C75,60 67,70 54,70 C63,64 67,56 67,48 C67,40 63,32 54,26 z
+            M44,48 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+</vector>

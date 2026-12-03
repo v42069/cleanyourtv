@@ -117,6 +117,62 @@ final class LiveSky {
 
     /**
      * Determines which Firewatch landscape phase (0_night .. 7_dusk) and crossfade blend factor
+     * to show, based on the user-defined schedule:
+     *   11:30 PM - 05:00 AM: 0_night
+     *   05:00 AM - 08:00 AM: 1_dawn
+     *   08:00 AM - 09:00 AM: 2_sunrise
+     *   09:00 AM - 12:00 PM: 3_early_morning
+     *   12:00 PM - 04:00 PM: 5_golden_hour
+     *   04:00 PM - 08:30 PM: 6_sunset
+     *   08:30 PM - 11:30 PM: 7_dusk
+     */
+    static FirewatchPhase firewatchPhase(int minuteOfDay) {
+        int m = ((minuteOfDay % 1440) + 1440) % 1440;
+        int T = 20; // 20-minute smooth crossfade into next phase
+
+        // 23:30 (1410) -> 05:00 (300): 0_night
+        if (m < 280) {
+            return new FirewatchPhase(0, 0, 0f); // pure night
+        } else if (m < 300) {
+            return new FirewatchPhase(0, 1, clamp((m - 280) / (float) T)); // night -> dawn
+        // 05:00 (300) -> 08:00 (480): 1_dawn
+        } else if (m < 460) {
+            return new FirewatchPhase(1, 1, 0f); // pure dawn
+        } else if (m < 480) {
+            return new FirewatchPhase(1, 2, clamp((m - 460) / (float) T)); // dawn -> sunrise
+        // 08:00 (480) -> 09:00 (540): 2_sunrise
+        } else if (m < 525) {
+            return new FirewatchPhase(2, 2, 0f); // pure sunrise
+        } else if (m < 540) {
+            return new FirewatchPhase(2, 3, clamp((m - 525) / 15f)); // sunrise -> early morning
+        // 09:00 (540) -> 12:00 (720): 3_early_morning
+        } else if (m < 700) {
+            return new FirewatchPhase(3, 3, 0f); // pure early morning
+        } else if (m < 720) {
+            return new FirewatchPhase(3, 5, clamp((m - 700) / (float) T)); // early morning -> golden hour
+        // 12:00 (720) -> 16:00 (960): 5_golden_hour
+        } else if (m < 940) {
+            return new FirewatchPhase(5, 5, 0f); // pure golden hour
+        } else if (m < 960) {
+            return new FirewatchPhase(5, 6, clamp((m - 940) / (float) T)); // golden hour -> sunset
+        // 16:00 (960) -> 20:30 (1230): 6_sunset
+        } else if (m < 1210) {
+            return new FirewatchPhase(6, 6, 0f); // pure sunset
+        } else if (m < 1230) {
+            return new FirewatchPhase(6, 7, clamp((m - 1210) / (float) T)); // sunset -> dusk
+        // 20:30 (1230) -> 23:30 (1410): 7_dusk
+        } else if (m < 1390) {
+            return new FirewatchPhase(7, 7, 0f); // pure dusk
+        } else if (m < 1410) {
+            return new FirewatchPhase(7, 0, clamp((m - 1390) / (float) T)); // dusk -> night
+        // 23:30 (1410) -> 24:00 (1440): 0_night
+        } else {
+            return new FirewatchPhase(0, 0, 0f); // pure night
+        }
+    }
+
+    /**
+     * Determines which Firewatch landscape phase (0_night .. 7_dusk) and crossfade blend factor
      * to show, based on solar elevation and whether the sun is rising (morning) or setting (evening).
      */
     static FirewatchPhase firewatchPhase(double elevation, boolean rising) {
